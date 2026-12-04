@@ -1,196 +1,450 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
 import {
   FlatList,
   Pressable,
+  SafeAreaView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 
-type Tache = {
+type Categorie = 'Cours' | 'Transport' | 'Vie';
+type Filtre = 'toutes' | 'en_attente';
+
+type Depense = {
   id: number;
-  titre: string;
-  faite: boolean;
+  libelle: string;
+  montant: number;
+  categorie: Categorie;
+  validee: boolean;
 };
 
-type CarteTacheProps = {
-  tache: Tache;
-  onChanger: (id: number) => void;
-  onSupprimer: (id: number) => void;
-};
+const BUDGET_INITIAL = 200;
+const CATEGORIES: Categorie[] = ['Cours', 'Transport', 'Vie'];
 
-function CarteTache({ tache, onChanger, onSupprimer }: CarteTacheProps) {
-  return (
-    <View style={styles.carte}>
-      <Text style={styles.titreCarte}>{tache.titre}</Text>
-      <Text style={tache.faite ? styles.terminee : styles.attente}>
-        {tache.faite ? 'Terminée' : 'À faire'}
-      </Text>
-      <View style={styles.actions}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Changer le statut: ${tache.titre}`}
-          onPress={() => onChanger(tache.id)}
-          style={styles.boutonClair}
-        >
-          <Text style={styles.texteClair}>Changer</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Supprimer: ${tache.titre}`}
-          onPress={() => onSupprimer(tache.id)}
-          style={styles.boutonClair}
-        >
-          <Text style={styles.texteClair}>Supprimer</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
+const DEPENSES_INITIALES: Depense[] = [
+  { id: 1, libelle: 'Cahier', montant: 35, categorie: 'Cours', validee: true },
+  { id: 2, libelle: 'Transport', montant: 20, categorie: 'Transport', validee: false },
+  { id: 3, libelle: 'Livre', montant: 120, categorie: 'Cours', validee: true },
+  { id: 4, libelle: 'Café', montant: 15, categorie: 'Vie', validee: false },
+];
+
+function validerMontant(
+  saisie: string
+): { ok: true; valeur: number } | { ok: false; message: string } {
+  const propre = saisie.trim().replace(',', '.');
+  if (!propre) {
+    return { ok: false, message: 'Le montant est obligatoire.' };
+  }
+  if (!/^\d+(\.\d+)?$/.test(propre)) {
+    return { ok: false, message: 'Saisissez un nombre positif valide.' };
+  }
+  const parties = propre.split('.');
+  if (parties[1] && parties[1].length > 2) {
+    return { ok: false, message: 'Maximum 2 chiffres après la virgule.' };
+  }
+  const valeur = Number(propre);
+  if (!Number.isFinite(valeur) || valeur <= 0) {
+    return { ok: false, message: 'Le montant doit être supérieur à 0.' };
+  }
+  return { ok: true, valeur };
 }
 
 export default function App() {
-  const [saisie, setSaisie] = useState('');
-  const [message, setMessage] = useState('');
-  const [taches, setTaches] = useState<Tache[]>([
-    { id: 1, titre: 'Lire le cours', faite: false },
-    { id: 2, titre: 'Installer Expo', faite: true },
-  ]);
+  const [depenses, setDepenses] = useState<Depense[]>(DEPENSES_INITIALES);
+  const [nextId, setNextId] = useState<number>(5);
 
-  const restantes = taches.filter((t) => !t.faite).length;
+  const [libelle, setLibelle] = useState<string>('');
+  const [montantTexte, setMontantTexte] = useState<string>('');
+  const [categorie, setCategorie] = useState<Categorie>('Cours');
+  const [erreur, setErreur] = useState<string>('');
 
-  function ajouter() {
-    const titre = saisie.trim();
-    if (titre.length === 0) {
-      setMessage('Saisissez une tâche avant de valider.');
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [filtre, setFiltre] = useState<Filtre>('toutes');
+
+  function reinitialiserFormulaire() {
+    setLibelle('');
+    setMontantTexte('');
+    setCategorie('Cours');
+    setErreur('');
+    setEditingId(null);
+  }
+
+  function soumettreFormulaire() {
+    const libelleNettoye = libelle.trim();
+    if (!libelleNettoye) {
+      setErreur('Le libellé ne peut pas être vide.');
       return;
     }
 
-    setTaches((avant) => {
-      const id = avant.reduce((max, t) => Math.max(max, t.id), 0) + 1;
-      return [...avant, { id, titre, faite: false }];
-    });
+    const resMontant = validerMontant(montantTexte);
+    if (!resMontant.ok) {
+      setErreur(resMontant.message);
+      return;
+    }
 
-    setSaisie('');
-    setMessage('Tâche ajoutée.');
+    if (editingId === null) {
+      const nouvelle: Depense = {
+        id: nextId,
+        libelle: libelleNettoye,
+        montant: resMontant.valeur,
+        categorie,
+        validee: false,
+      };
+      setDepenses((prev) => [...prev, nouvelle]);
+      setNextId((prev) => prev + 1);
+      setLibelle('');
+      setMontantTexte('');
+      setCategorie('Cours');
+      setErreur('');
+    } else {
+      setDepenses((prev) =>
+        prev.map((d) =>
+          d.id === editingId
+            ? { ...d, libelle: libelleNettoye, montant: resMontant.valeur, categorie }
+            : d
+        )
+      );
+      reinitialiserFormulaire();
+    }
   }
 
-  function changer(id: number) {
-    setTaches((avant) =>
-      avant.map((t) => (t.id === id ? { ...t, faite: !t.faite } : t))
+  function demarrerEdition(item: Depense) {
+    setEditingId(item.id);
+    setLibelle(item.libelle);
+    setMontantTexte(String(item.montant));
+    setCategorie(item.categorie);
+    setErreur('');
+  }
+
+  function basculerValidation(id: number) {
+    setDepenses((prev) =>
+      prev.map((d) => (d.id === id ? { ...d, validee: !d.validee } : d))
     );
-    setMessage('Statut mis à jour.');
   }
 
   function supprimer(id: number) {
-    setTaches((avant) => avant.filter((t) => t.id !== id));
-    setMessage('Tâche supprimée.');
+    setDepenses((prev) => prev.filter((d) => d.id !== id));
+    if (editingId === id) {
+      reinitialiserFormulaire();
+    }
   }
 
+  const totalDepenses = depenses.length;
+  const montantTotal = depenses.reduce((somme, d) => somme + d.montant, 0);
+  const montantValide = depenses
+    .filter((d) => d.validee)
+    .reduce((somme, d) => somme + d.montant, 0);
+  const montantEnAttente = depenses
+    .filter((d) => !d.validee)
+    .reduce((somme, d) => somme + d.montant, 0);
+
+  const solde = BUDGET_INITIAL - montantTotal;
+  const texteBudget =
+    solde >= 0
+      ? `Budget restant: ${solde} MAD`
+      : `Budget dépassé de ${Math.abs(solde)} MAD`;
+
+  const listeVisible =
+    filtre === 'en_attente' ? depenses.filter((d) => !d.validee) : depenses;
+
   return (
-    <View style={styles.page}>
-      <FlatList
-        data={taches}
-        keyExtractor={(item) => String(item.id)}
-        renderItem={({ item }) => (
-          <CarteTache
-            tache={item}
-            onChanger={changer}
-            onSupprimer={supprimer}
-          />
-        )}
-        ListHeaderComponent={
-          <View style={styles.entete}>
-            <Text style={styles.titre}>CampusTasks+</Text>
-            <Text style={styles.sousTitre}>Mes tâches universitaires</Text>
-            <TextInput
-              accessibilityLabel="Titre de la tâche"
-              placeholder="Ex.: Réviser JSX"
-              value={saisie}
-              onChangeText={setSaisie}
-              style={styles.champ}
-            />
-            <Pressable
-              accessibilityRole="button"
-              onPress={ajouter}
-              style={styles.bouton}
-            >
-              <Text style={styles.texteBouton}>Ajouter la tâche</Text>
-            </Pressable>
-            {message.length > 0 && (
-              <Text style={styles.message}>{message}</Text>
-            )}
-            <Text style={styles.compteur}>
-              Tâches restantes : {restantes} / {taches.length}
+    <SafeAreaView style={styles.ecran}>
+      <Text style={styles.titre}>CampusBudget</Text>
+      <Text style={styles.sousTitre}>Mes dépenses étudiantes</Text>
+
+      <View style={styles.blocStats}>
+        <Text style={styles.texteStats}>
+          Nombre: {totalDepenses} | Total: {montantTotal} MAD
+        </Text>
+        <Text style={styles.texteStats}>
+          Validées: {montantValide} MAD | En attente: {montantEnAttente} MAD
+        </Text>
+        <Text style={[styles.texteBudget, solde < 0 ? styles.rouge : styles.vert]}>
+          {texteBudget}
+        </Text>
+      </View>
+
+      <View style={styles.blocForm}>
+        <TextInput
+          style={styles.champ}
+          placeholder="Libellé (ex: Cahier)"
+          value={libelle}
+          onChangeText={setLibelle}
+        />
+        <TextInput
+          style={styles.champ}
+          placeholder="Montant (ex: 12.5 ou 12,5)"
+          value={montantTexte}
+          onChangeText={setMontantTexte}
+          keyboardType="decimal-pad"
+        />
+
+        <View style={styles.ligne}>
+          {CATEGORIES.map((cat) => {
+            const selectionnee = categorie === cat;
+            return (
+              <Pressable
+                key={cat}
+                style={[styles.boutonCat, selectionnee && styles.boutonActif]}
+                onPress={() => setCategorie(cat)}
+              >
+                <Text style={[styles.texteCat, selectionnee && styles.texteActif]}>
+                  {cat}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {erreur !== '' && <Text style={styles.erreur}>{erreur}</Text>}
+
+        <View style={styles.ligne}>
+          <Pressable style={styles.boutonPrimaire} onPress={soumettreFormulaire}>
+            <Text style={styles.textePrimaire}>
+              {editingId === null ? 'Ajouter' : 'Enregistrer'}
             </Text>
-          </View>
-        }
-        contentContainerStyle={styles.contenu}
+          </Pressable>
+
+          {editingId !== null && (
+            <Pressable style={styles.boutonSecondaire} onPress={reinitialiserFormulaire}>
+              <Text style={styles.texteSecondaire}>Annuler</Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+
+      <View style={styles.ligne}>
+        <Pressable
+          style={[styles.boutonFiltre, filtre === 'toutes' && styles.boutonFiltreActif]}
+          onPress={() => setFiltre('toutes')}
+        >
+          <Text style={[styles.texteFiltre, filtre === 'toutes' && styles.texteActif]}>
+            Toutes
+          </Text>
+        </Pressable>
+        <Pressable
+          style={[styles.boutonFiltre, filtre === 'en_attente' && styles.boutonFiltreActif]}
+          onPress={() => setFiltre('en_attente')}
+        >
+          <Text
+            style={[styles.texteFiltre, filtre === 'en_attente' && styles.texteActif]}
+          >
+            En attente
+          </Text>
+        </Pressable>
+      </View>
+
+      <FlatList
+        data={listeVisible}
+        keyExtractor={(item) => String(item.id)}
+        contentContainerStyle={styles.liste}
         ListEmptyComponent={
-          <Text style={styles.vide}>Aucune tâche pour le moment.</Text>
+          <Text style={styles.vide}>Aucune dépense à afficher.</Text>
         }
-        keyboardShouldPersistTaps="handled"
+        renderItem={({ item }) => (
+          <View style={styles.carte}>
+            <Text style={styles.titreCarte}>
+              {item.libelle}: {item.montant} MAD
+            </Text>
+            <Text style={styles.detailCarte}>
+              {item.categorie} — {item.validee ? 'Validée' : 'En attente'}
+            </Text>
+
+            <View style={styles.ligne}>
+              <Pressable
+                style={styles.boutonAction}
+                onPress={() => basculerValidation(item.id)}
+              >
+                <Text style={styles.texteAction}>
+                  {item.validee ? 'En attente' : 'Valider'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={styles.boutonAction}
+                onPress={() => demarrerEdition(item)}
+              >
+                <Text style={styles.texteAction}>Modifier</Text>
+              </Pressable>
+
+              <Pressable
+                style={[styles.boutonAction, styles.boutonSuppr]}
+                onPress={() => supprimer(item.id)}
+              >
+                <Text style={styles.texteSuppr}>Supprimer</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: '#F2F7FD', paddingTop: 45 },
-  contenu: { paddingHorizontal: 18, paddingBottom: 32 },
-  entete: { marginBottom: 14 },
-  titre: { fontSize: 27, fontWeight: '700', color: '#00235C' },
-  sousTitre: { fontSize: 15, color: '#566278', marginBottom: 16 },
-  champ: {
-    borderWidth: 1,
-    borderColor: '#B8CEE8',
-    borderRadius: 9,
-    backgroundColor: 'white',
-    paddingHorizontal: 13,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: '#00235C',
+  ecran: {
+    flex: 1,
+    backgroundColor: '#f5f7fb',
+    padding: 14,
+  },
+  titre: {
+    fontSize: 22,
+    fontWeight: 'bold',
+    color: '#0f172a',
+  },
+  sousTitre: {
+    fontSize: 13,
+    color: '#475569',
     marginBottom: 10,
   },
-  bouton: {
-    backgroundColor: '#003796',
-    borderRadius: 9,
-    paddingVertical: 12,
+  blocStats: {
+    backgroundColor: '#ffffff',
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 10,
+    gap: 4,
+  },
+  texteStats: {
+    fontSize: 13,
+    color: '#1e293b',
+  },
+  texteBudget: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    marginTop: 2,
+  },
+  vert: {
+    color: '#15803d',
+  },
+  rouge: {
+    color: '#b91c1c',
+  },
+  blocForm: {
+    backgroundColor: '#ffffff',
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 10,
+    gap: 8,
+  },
+  champ: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: '#ffffff',
+  },
+  ligne: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 6,
+  },
+  boutonCat: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
     alignItems: 'center',
   },
-  texteBouton: { color: 'white', fontSize: 16, fontWeight: '700' },
-  message: { color: '#8C4D00', marginTop: 8, fontSize: 13 },
-  compteur: {
-    color: '#00235C',
-    fontWeight: '700',
-    marginTop: 15,
-    fontSize: 15,
+  boutonActif: {
+    backgroundColor: '#1d4ed8',
+    borderColor: '#1d4ed8',
+  },
+  texteCat: {
+    fontSize: 13,
+    color: '#1e293b',
+    fontWeight: '600',
+  },
+  texteActif: {
+    color: '#ffffff',
+  },
+  erreur: {
+    color: '#b91c1c',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  boutonPrimaire: {
+    flex: 1,
+    backgroundColor: '#1d4ed8',
+    paddingVertical: 10,
+    borderRadius: 6,
+    alignItems: 'center',
+  },
+  textePrimaire: {
+    color: '#ffffff',
+    fontWeight: 'bold',
+  },
+  boutonSecondaire: {
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#94a3b8',
+    borderRadius: 6,
+  },
+  texteSecondaire: {
+    color: '#334155',
+    fontWeight: '600',
+  },
+  boutonFiltre: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 6,
+    backgroundColor: '#e2e8f0',
+    alignItems: 'center',
+  },
+  boutonFiltreActif: {
+    backgroundColor: '#0f172a',
+  },
+  texteFiltre: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#1e293b',
+  },
+  liste: {
+    gap: 8,
+    paddingBottom: 20,
+  },
+  vide: {
+    textAlign: 'center',
+    color: '#64748b',
+    marginTop: 20,
   },
   carte: {
-    backgroundColor: 'white',
-    borderRadius: 11,
-    padding: 14,
-    marginBottom: 11,
-    borderWidth: 1,
-    borderColor: '#DAE6F5',
+    backgroundColor: '#ffffff',
+    padding: 12,
+    borderRadius: 8,
+    gap: 4,
   },
   titreCarte: {
-    fontSize: 17,
-    color: '#00235C',
-    fontWeight: '700',
+    fontSize: 15,
+    fontWeight: 'bold',
+    color: '#0f172a',
+  },
+  detailCarte: {
+    fontSize: 12,
+    color: '#475569',
     marginBottom: 4,
   },
-  terminee: { color: '#167049', marginBottom: 9 },
-  attente: { color: '#995B19', marginBottom: 9 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap' },
-  boutonClair: {
-    backgroundColor: '#E7F0FF',
-    borderRadius: 7,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    marginRight: 9,
-    marginBottom: 2,
+  boutonAction: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
+    backgroundColor: '#eff6ff',
   },
-  texteClair: { color: '#003796', fontWeight: '600' },
-  vide: { textAlign: 'center', color: '#566278', marginTop: 25 },
+  texteAction: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#1d4ed8',
+  },
+  boutonSuppr: {
+    backgroundColor: '#fef2f2',
+  },
+  texteSuppr: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#b91c1c',
+  },
 });
